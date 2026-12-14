@@ -1,6 +1,8 @@
 #!/bin/bash
 #SBATCH --job-name=vit-p4
 #SBATCH --partition=gpu
+#SBATCH --account=students
+#SBATCH --qos=student
 #SBATCH --gres=gpu:1
 #SBATCH --cpus-per-task=16
 #SBATCH --mem=64G
