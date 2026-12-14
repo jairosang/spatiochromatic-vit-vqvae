@@ -7,6 +7,7 @@ Only the settings that vary between runs in the proposal (K, seed, colour pair) 
 arguments. Everything else matches the CNN baseline (DecomposeNet, stride 2).
 """
 import argparse
+import os
 import sys
 import time
 from pathlib import Path
@@ -26,6 +27,8 @@ EPOCHS = 30
 EPOCH_SAMPLES = 50_000
 BATCH_SIZE = 32
 LR = 2e-4
+# One data-loading worker per CPU that Slurm gave the job (--cpus-per-task).
+NUM_WORKERS = int(os.environ.get("SLURM_CPUS_PER_TASK", "16"))
 
 
 def parse_args() -> argparse.Namespace:
@@ -60,6 +63,13 @@ def train_one_epoch(model, loader, optimizer, scheduler, device) -> dict:
     return {"loss": loss.item(), "mse": mse.item(), "perplexity": prediction["perplexity"].item()}
 
 
+def save_atomically(obj, path: Path) -> None:
+    """torch.save to a temporary file, then rename, so a job killed mid-save never leaves a broken file."""
+    temporary = path.with_name(path.name + ".tmp")
+    torch.save(obj, temporary)
+    os.replace(temporary, path)
+
+
 def main() -> None:
     args = parse_args()
     torch.manual_seed(args.seed)
@@ -85,7 +95,7 @@ def main() -> None:
     # Data: ImageNet train only, a fresh random 50k images each epoch.
     data = ImageData(
         "imagenet", root=args.data_root, colour=args.colour, batch_size=BATCH_SIZE,
-        num_workers=16, max_epoch_samples=EPOCH_SAMPLES, with_val=False,
+        num_workers=NUM_WORKERS, max_epoch_samples=EPOCH_SAMPLES, with_val=False,
     )
     loader = data.train_loader
 
@@ -104,9 +114,24 @@ def main() -> None:
         flush=True,
     )
 
+    # Slurm stops the job at its time limit, so the full training state is saved after
+    # every epoch. Resubmitting the same command continues from the last finished epoch.
+    checkpoint_dir = REPO_ROOT / "checkpoints"
+    resume_path = checkpoint_dir / f"{run_name}_last.pt"
+    first_epoch = 0
+    if resume_path.exists():
+        state = torch.load(resume_path, map_location="cpu")
+        model.load_state_dict(state["state_dict"])
+        optimizer.load_state_dict(state["optimizer"])
+        scheduler.load_state_dict(state["scheduler"])
+        torch.set_rng_state(state["rng_cpu"])
+        torch.cuda.set_rng_state(state["rng_cuda"])
+        first_epoch = state["epoch"] + 1
+        print(f"resumed from {resume_path.name}: continuing at epoch {first_epoch}", flush=True)
+
     # Time every epoch. synchronize() makes sure the GPU has finished before the clock stops.
     start = time.perf_counter()
-    for epoch in range(EPOCHS):
+    for epoch in range(first_epoch, EPOCHS):
         epoch_start = time.perf_counter()
         metrics = train_one_epoch(model, loader, optimizer, scheduler, device)
         torch.cuda.synchronize()
@@ -117,12 +142,17 @@ def main() -> None:
             f"mse {metrics['mse']:.4f} perplexity {metrics['perplexity']:.1f}/{args.k}",
             flush=True,
         )
+        save_atomically({
+            "model_args": model_args, "state_dict": model.state_dict(),
+            "optimizer": optimizer.state_dict(), "scheduler": scheduler.state_dict(),
+            "epoch": epoch, "rng_cpu": torch.get_rng_state(), "rng_cuda": torch.cuda.get_rng_state(),
+        }, resume_path)
 
     # Save the weights with the model arguments, so a notebook can rebuild the model:
     #   checkpoint = torch.load(path); model = ViTVQVAE(**checkpoint["model_args"])
     #   model.load_state_dict(checkpoint["state_dict"])
-    checkpoint_path = REPO_ROOT / "checkpoints" / f"{run_name}.pt"
-    torch.save({"model_args": model_args, "state_dict": model.state_dict()}, checkpoint_path)
+    checkpoint_path = checkpoint_dir / f"{run_name}.pt"
+    save_atomically({"model_args": model_args, "state_dict": model.state_dict()}, checkpoint_path)
     print(f"saved {checkpoint_path}")
 
 
