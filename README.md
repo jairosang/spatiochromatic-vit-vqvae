@@ -37,6 +37,7 @@ The resulting codebooks are analysed against human colour categories and compare
 | `src/vector_quantizer.py` | Discrete bottleneck (codebook) |
 | `src/colour_spaces.py` | RGB/YCbCr conversions and colour-pair parsing |
 | `src/dataloader.py` | Datasets, transforms and loaders |
+| `scripts/train.py`, `scripts/train_imagenet_p4.sbatch` | Training run on the cluster |
 | `scripts/download_imagenet.py` | ImageNet-1K train split from Hugging Face |
 | `papers/` | Project proposal and thesis write-up |
 | `prototyping/` | Exploratory notebooks |
