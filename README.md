@@ -33,7 +33,10 @@ The resulting codebooks are analysed against human colour categories and compare
 
 | Path | Contents |
 |------|----------|
-| `src/` | Model, quantiser, colour-space and data-loading code |
+| `src/vit_vqvae.py` | ViT encoder/decoder and the full model |
+| `src/vector_quantizer.py` | Discrete bottleneck (codebook) |
+| `src/colour_spaces.py` | RGB/YCbCr conversions and colour-pair parsing |
+| `src/dataloader.py` | Datasets, transforms and loaders |
 | `papers/` | Project proposal and thesis write-up |
 | `prototyping/` | Exploratory notebooks |
 | `data/` | Local datasets (git-ignored) |

@@ -23,7 +23,7 @@ from src.colour_spaces import COLOUR_SPACES, ColourFn, parse_colour_pair
 # Configuration
 # ---------------------------------------------------------------------------
 try:
-    DATA_ROOT = Path(__file__).resolve().parents[2] / "data"   # <repo>/data
+    DATA_ROOT = Path(__file__).resolve().parents[1] / "data"   # <repo>/data
 except NameError:                                              # interactive session, no __file__
     DATA_ROOT = Path.cwd() / "data"
 

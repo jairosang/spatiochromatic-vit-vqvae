@@ -22,7 +22,7 @@ import torch
 import torch.nn as nn
 from einops import rearrange
 
-from src.quantizers.vector_quantizer import VectorQuantizer
+from src.vector_quantizer import VectorQuantizer
 
 
 # ---------------------------------------------------------------------------
