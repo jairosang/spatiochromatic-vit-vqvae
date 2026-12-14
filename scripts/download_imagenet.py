@@ -70,7 +70,11 @@ def main() -> None:
         if (index + 1) % 10_000 == 0:
             print(f"{index + 1:,} images: {written:,} written, {skipped:,} already present", flush=True)
 
-    print(f"done: {written:,} written, {skipped:,} already present, in {train_dir}")
+    print(f"done: {written:,} written, {skipped:,} already present, in {train_dir}", flush=True)
+    # Exit straight away: when the stream is stopped early (--limit), its background
+    # download threads can otherwise keep Python from shutting down. Every file is
+    # already complete on disk at this point.
+    os._exit(0)
 
 
 if __name__ == "__main__":
