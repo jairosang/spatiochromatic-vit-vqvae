@@ -1,7 +1,7 @@
 """Image data pipeline
 
 Supported datasets and the folder layout expected under `root`:
-  - "imagenette":  <root>/imagenette2/{train,val}/<wnid>/*.JPEG   (root defaults to <repo>/data)
+  - "imagenette":  <root>/imagenette2/{train,val}/<wnid>/*.JPEG   (root defaults to <repo>/../data)
   - "imagenet":    <root>/{train,val}/<wnid>/*.JPEG
   - "imagenet100": <root>/{train,val}/<wnid>/*.JPEG               (only the 100 class folders)
   - "coco":        <root>/{train2017,val2017}/*.jpg               (no class labels -> label = -1)
@@ -23,9 +23,9 @@ from src.colour_spaces import COLOUR_SPACES, ColourFn, parse_colour_pair
 # Configuration
 # ---------------------------------------------------------------------------
 try:
-    DATA_ROOT = Path(__file__).resolve().parents[1] / "data"   # <repo>/data
+    DATA_ROOT = Path(__file__).resolve().parents[2] / "data"   # <repo>/../data
 except NameError:                                              # interactive session, no __file__
-    DATA_ROOT = Path.cwd() / "data"
+    DATA_ROOT = Path.cwd().parent / "data"
 
 IMAGE_SIZE = 224            # model input resolution
 MEAN = (0.5, 0.5, 0.5)      # baseline normalisation -> pixels in [-1, 1]
@@ -158,7 +158,7 @@ class ImageData:
     """Builds the train and val datasets and their DataLoaders for one dataset and colour pair.
 
     Attributes: `train_data`, `val_data`, `train_loader`, `val_loader`.
-    `root` defaults to <repo>/data for Imagenette and <repo>/data/<dataset> otherwise;
+    `root` defaults to <repo>/../data for Imagenette and <repo>/../data/<dataset> otherwise;
     pass it explicitly for data stored elsewhere (e.g. on a cluster).
     The train loader draws a fresh random subset of `max_epoch_samples` images
     each epoch (like the baseline's early `break`); the val loader is sequential.

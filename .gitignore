@@ -1,10 +1,6 @@
 out
 venv
 
-
-data/*
-!data/.gitkeep
-
 __pycache__
 
 checkpoints/*

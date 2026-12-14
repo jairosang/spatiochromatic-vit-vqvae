@@ -41,7 +41,6 @@ The resulting codebooks are analysed against human colour categories and compare
 | `scripts/download_imagenet.py` | ImageNet-1K train split from Hugging Face |
 | `papers/` | Project proposal and thesis write-up |
 | `prototyping/` | Exploratory notebooks |
-| `data/` | Local datasets (git-ignored) |
 
 ## Getting started
 
@@ -51,7 +50,7 @@ source venv/bin/activate
 pip install -r requirements.txt
 ```
 
-Datasets are expected under `data/`. Imagenette is used for quick local prototyping; full experiments run on ImageNet.
+Datasets are expected in a `data/` folder next to the repo (`../data`). Imagenette is used for quick local prototyping; full experiments run on ImageNet.
 
 ## Key references
 
