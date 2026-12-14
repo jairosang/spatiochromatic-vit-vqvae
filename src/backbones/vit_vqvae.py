@@ -111,7 +111,7 @@ class ViTEncoder(nn.Module):
 
 
 class ViTDecoder(nn.Module):
-    """Quantised tokens (B, num_patches, code_dim) -> image (B, C, H, W)."""
+    """Quantised tokens (B, num_patches, code_dim) -> image (B, C, H, W) in [-1, 1]."""
 
     def __init__(self, image_size: int, patch_size: int, out_channels: int, embed_dim: int, depth: int, num_heads: int, mlp_ratio: float, code_dim: int):
         super().__init__()
@@ -137,7 +137,8 @@ class ViTDecoder(nn.Module):
             x = block(x)
         x = self.norm(x)
         x = self.to_pixels(x)                        # (B, N, P*P*C)
-        return unpatchify(x, self.patch_size, self.grid_size)
+        # tanh keeps pixels in [-1, 1], the normalised input range, as in the CNN baseline.
+        return torch.tanh(unpatchify(x, self.patch_size, self.grid_size))
 
 
 # ---------------------------------------------------------------------------
@@ -200,7 +201,7 @@ class ViTVQVAE(nn.Module):
             images: (B, C, H, W)
 
         Returns a dict with:
-            reconstruction: (B, C, H, W)
+            reconstruction: (B, C, H, W) in [-1, 1]
             indices:        (B, h, w)  chosen code for each grid cell
             vq_loss:        scalar
             perplexity:     scalar
