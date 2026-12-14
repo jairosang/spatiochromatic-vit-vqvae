@@ -162,14 +162,15 @@ class ImageData:
     pass it explicitly for data stored elsewhere (e.g. on a cluster).
     The train loader draws a fresh random subset of `max_epoch_samples` images
     each epoch (like the baseline's early `break`); the val loader is sequential.
+    With `with_val=False` no val split is needed on disk (val_data/val_loader are None).
     """
 
-    def __init__(self, dataset: str = "imagenette", root: str | Path | None = None, colour: str = "rgb2rgb", batch_size: int = BATCH_SIZE, num_workers: int = NUM_WORKERS, max_epoch_samples: int | None = MAX_EPOCH_SAMPLES) -> None:
+    def __init__(self, dataset: str = "imagenette", root: str | Path | None = None, colour: str = "rgb2rgb", batch_size: int = BATCH_SIZE, num_workers: int = NUM_WORKERS, max_epoch_samples: int | None = MAX_EPOCH_SAMPLES, with_val: bool = True) -> None:
         if root is None:
             root = DATA_ROOT if dataset == "imagenette" else DATA_ROOT / dataset
 
         self.train_data = PairedColourDataset(build_base(dataset, root, "train"), colour)
-        self.val_data = PairedColourDataset(build_base(dataset, root, "val"), colour)
+        self.val_data = PairedColourDataset(build_base(dataset, root, "val"), colour) if with_val else None
 
         n_train = len(self.train_data)
         epoch_size = n_train if max_epoch_samples is None else min(max_epoch_samples, n_train)
@@ -183,7 +184,7 @@ class ImageData:
         )
 
         self.train_loader = DataLoader(self.train_data, sampler=train_sampler, **loader_kwargs)
-        self.val_loader = DataLoader(self.val_data, **loader_kwargs)
+        self.val_loader = DataLoader(self.val_data, **loader_kwargs) if with_val else None
 
 
 # ---------------------------------------------------------------------------
