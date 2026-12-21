@@ -1,9 +1,9 @@
 """Train the ViT-VQ-VAE on ImageNet, printing the wall time of every epoch.
 
 Run from the repository root:
-    python scripts/train.py --data-root ~/data/imagenet --k 32 --seed 1 --colour rgb2rgb
+    python scripts/train.py --data-root ~/data/imagenet --k 32 --seed 1 --colour rgb2rgb --epochs 60
 
-Only the settings that vary between runs in the proposal (K, seed, colour pair) are
+Only the settings that vary between runs (K, seed, colour pair, training length) are
 arguments. Everything else matches the CNN baseline (DecomposeNet, stride 2).
 """
 import argparse
@@ -22,8 +22,8 @@ sys.path.insert(0, str(REPO_ROOT))
 from src.dataloader import ImageData
 from src.vit_vqvae import ViTVQVAE
 
-# Baseline training budget: 30 epochs of 50,000 random images, batch 32, lr 2e-4.
-EPOCHS = 30
+# Training budget: 60 epochs (default; --epochs changes it) of 50,000 random images, batch 32, lr 2e-4.
+EPOCHS = 60
 EPOCH_SAMPLES = 50_000
 BATCH_SIZE = 32
 LR = 2e-4
@@ -32,12 +32,13 @@ NUM_WORKERS = int(os.environ.get("SLURM_CPUS_PER_TASK", "16"))
 
 
 def parse_args() -> argparse.Namespace:
-    """The three settings the proposal varies between runs, plus where the data lives."""
+    """The settings that vary between runs, plus where the data lives."""
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--data-root", type=Path, required=True, help="folder containing train/<class>/*.JPEG")
     parser.add_argument("--k", type=int, default=32, help="codebook size: 6, 8, 11, 16 or 32")
     parser.add_argument("--seed", type=int, default=1, help="random seed (3 per configuration)")
     parser.add_argument("--colour", default="rgb2rgb", help="rgb2rgb, rgb2ycbcr, ycbcr2rgb or ycbcr2ycbcr")
+    parser.add_argument("--epochs", type=int, default=EPOCHS, help=f"epochs of {EPOCH_SAMPLES:,} images (baseline: 30)")
     return parser.parse_args()
 
 
@@ -103,10 +104,12 @@ def main() -> None:
     steps_per_epoch = len(loader)
     optimizer = torch.optim.AdamW(model.parameters(), lr=LR)
     warmup = torch.optim.lr_scheduler.LinearLR(optimizer, start_factor=1 / steps_per_epoch, total_iters=steps_per_epoch)
-    cosine = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=(EPOCHS - 1) * steps_per_epoch)
+    cosine = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=(args.epochs - 1) * steps_per_epoch)
     scheduler = torch.optim.lr_scheduler.SequentialLR(optimizer, [warmup, cosine], milestones=[steps_per_epoch])
 
-    run_name = f"p4_k{args.k}_{args.colour}_seed{args.seed}"
+    # The epoch count is part of the name, so runs of different lengths never resume from
+    # (or overwrite) each other's checkpoints.
+    run_name = f"p4_k{args.k}_{args.colour}_e{args.epochs}_seed{args.seed}"
     n_params = sum(p.numel() for p in model.parameters())
     print(
         f"{run_name} | {torch.cuda.get_device_name()} | {n_params:,} params "
@@ -131,7 +134,7 @@ def main() -> None:
 
     # Time every epoch. synchronize() makes sure the GPU has finished before the clock stops.
     start = time.perf_counter()
-    for epoch in range(first_epoch, EPOCHS):
+    for epoch in range(first_epoch, args.epochs):
         epoch_start = time.perf_counter()
         metrics = train_one_epoch(model, loader, optimizer, scheduler, device)
         torch.cuda.synchronize()
