@@ -20,6 +20,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT))
 
 from src.dataloader import ImageData
+from src.runs import run_dir
 from src.vit_vqvae import ViTVQVAE
 
 # Training budget: 60 epochs (default; --epochs changes it) of 50,000 random images, batch 32, lr 2e-4.
@@ -117,10 +118,22 @@ def main() -> None:
         flush=True,
     )
 
+    # Every file of the run goes in checkpoints/<colour>/e<epochs>/k<K>/seed<seed>/.
+    checkpoint_dir = REPO_ROOT / "checkpoints"
+    run_folder = run_dir(checkpoint_dir, args.colour, args.epochs, args.k, args.seed)
+    run_folder.mkdir(parents=True, exist_ok=True)
+
+    # Slurm writes the log to checkpoints/slurm-<jobid>.out (the sbatch file can't know the run's
+    # folder). Move it into the run's folder: a rename on the same filesystem, so Slurm keeps
+    # writing to it.
+    log = checkpoint_dir / f"slurm-{os.environ.get('SLURM_JOB_ID')}.out"
+    if log.exists():
+        os.replace(log, run_folder / log.name)
+        print(f"log moved to {run_folder / log.name}", flush=True)
+
     # Slurm stops the job at its time limit, so the full training state is saved after
     # every epoch. Resubmitting the same command continues from the last finished epoch.
-    checkpoint_dir = REPO_ROOT / "checkpoints"
-    resume_path = checkpoint_dir / f"{run_name}_last.pt"
+    resume_path = run_folder / "last.pt"
     first_epoch = 0
     if resume_path.exists():
         state = torch.load(resume_path, map_location="cpu")
@@ -130,7 +143,7 @@ def main() -> None:
         torch.set_rng_state(state["rng_cpu"])
         torch.cuda.set_rng_state(state["rng_cuda"])
         first_epoch = state["epoch"] + 1
-        print(f"resumed from {resume_path.name}: continuing at epoch {first_epoch}", flush=True)
+        print(f"resumed from {resume_path}: continuing at epoch {first_epoch}", flush=True)
 
     # Time every epoch. synchronize() makes sure the GPU has finished before the clock stops.
     start = time.perf_counter()
@@ -154,7 +167,7 @@ def main() -> None:
     # Save the weights with the model arguments, so a notebook can rebuild the model:
     #   checkpoint = torch.load(path); model = ViTVQVAE(**checkpoint["model_args"])
     #   model.load_state_dict(checkpoint["state_dict"])
-    checkpoint_path = checkpoint_dir / f"{run_name}.pt"
+    checkpoint_path = run_folder / "final.pt"
     save_atomically({"model_args": model_args, "state_dict": model.state_dict()}, checkpoint_path)
     print(f"saved {checkpoint_path}")
 
