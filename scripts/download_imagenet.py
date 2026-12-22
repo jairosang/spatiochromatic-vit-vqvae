@@ -1,9 +1,10 @@
-"""Download the ImageNet-1K train split from Hugging Face as a folder of JPEGs.
+"""Download an ImageNet-1K split from Hugging Face as a folder of JPEGs.
 
     python scripts/download_imagenet.py --out-root ~/data/imagenet --limit 100   # dry run: 100 images
     python scripts/download_imagenet.py --out-root ~/data/imagenet               # full train split (~140 GB)
+    python scripts/download_imagenet.py --out-root ~/data/imagenet --split val   # validation split (50,000 images, ~6.7 GB)
 
-Writes <out-root>/train/<class index 0000-0999>/<original file name>, the layout
+Writes <out-root>/<train or val>/<class index 0000-0999>/<original file name>, the layout
 torchvision's ImageFolder (and so scripts/train.py) reads. Folder names are the class
 index zero-padded, so ImageFolder's sorted order gives the standard ImageNet-1K labels.
 
@@ -20,11 +21,13 @@ from pathlib import Path
 
 REPO_ID = "ILSVRC/imagenet-1k"
 NUM_CLASSES = 1000
+SPLITS = {"train": "train", "val": "validation"}   # folder name -> Hugging Face split name
 
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--out-root", type=Path, required=True, help="the train/ folder is created inside it")
+    parser.add_argument("--out-root", type=Path, required=True, help="the train/ or val/ folder is created inside it")
+    parser.add_argument("--split", choices=list(SPLITS), default="train", help="train (default) or val")
     parser.add_argument("--limit", type=int, default=None, help="only the first N images (dry run)")
     return parser.parse_args()
 
@@ -36,11 +39,11 @@ def check_label_order(label_names: list[str]) -> None:
     print(f"labels ok: {len(label_names)} classes, 0 = {label_names[0]!r}, 999 = {label_names[-1]!r}")
 
 
-def write_image(item: dict, index: int, train_dir: Path) -> bool:
+def write_image(item: dict, index: int, split_dir: Path) -> bool:
     """Write one image's JPEG bytes into its class folder. Returns False if it was already there."""
     image = item["image"]   # {"bytes": ..., "path": ...} because decoding is turned off
     file_name = Path(image["path"]).name if image.get("path") else f"{index:08d}.JPEG"
-    target = train_dir / f"{item['label']:04d}" / file_name
+    target = split_dir / f"{item['label']:04d}" / file_name
     if target.exists():
         return False
 
@@ -56,21 +59,21 @@ def main() -> None:
     args = parse_args()
     from datasets import Image, load_dataset   # imported here so --help works without the package
 
-    dataset = load_dataset(REPO_ID, split="train", streaming=True)
+    dataset = load_dataset(REPO_ID, split=SPLITS[args.split], streaming=True)
     check_label_order(dataset.features["label"].names)
     dataset = dataset.cast_column("image", Image(decode=False))   # keep the raw JPEG bytes
 
-    train_dir = args.out_root.expanduser() / "train"
+    split_dir = args.out_root.expanduser() / args.split
     written = skipped = 0
     for index, item in enumerate(itertools.islice(dataset, args.limit)):
-        if write_image(item, index, train_dir):
+        if write_image(item, index, split_dir):
             written += 1
         else:
             skipped += 1
         if (index + 1) % 10_000 == 0:
             print(f"{index + 1:,} images: {written:,} written, {skipped:,} already present", flush=True)
 
-    print(f"done: {written:,} written, {skipped:,} already present, in {train_dir}", flush=True)
+    print(f"done: {written:,} written, {skipped:,} already present, in {split_dir}", flush=True)
     # Exit straight away: when the stream is stopped early (--limit), its background
     # download threads can otherwise keep Python from shutting down. Every file is
     # already complete on disk at this point.
