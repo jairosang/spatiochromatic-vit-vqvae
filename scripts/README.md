@@ -6,6 +6,9 @@ Everything here runs on the cluster through Slurm. **Submit every job from the r
 |------|--------------|
 | `download_imagenet.py` / `.sbatch` | Downloads the ImageNet-1K train split from Hugging Face as JPEG folders |
 | `train.py` / `train_imagenet_p4.sbatch` | Trains the patch-size-4 ViT-VQ-VAE on ImageNet |
+| `decode.py` / `decode.sbatch` | Decodes every finished run: codebook swatches and reconstructions of the test images |
+| `move_checkpoints.py` | One-off: moves the old flat `checkpoints/` files into the per-run folders |
+| `select_images.py` | Picks the ImageNet val images for the CNN vs ViT figure (and the decode job's test images) |
 
 ## One-time setup
 
@@ -78,20 +81,17 @@ Slurm resources (1 GPU, 16 CPUs, 64 GB, 12 h) are set in the `#SBATCH` lines of 
 
 ## Outputs
 
-Each run is named `p4_k<K>_<colour>_e<epochs>_seed<seed>`, for example `p4_k8_rgb2rgb_e60_seed1`. Runs from before the epoch count was added to the name (`p4_k8_rgb2rgb_seed1`) trained for 30 epochs.
+Every run has its own folder, `checkpoints/<colour>/e<epochs>/k<K>/seed<seed>/`, for example `checkpoints/rgb2rgb/e60/k8/seed1/`:
 
 | File | Contents |
 |------|----------|
-| `checkpoints/slurm-<jobid>.out` | Log: one line per epoch with time, img/s, loss, MSE and codebook perplexity |
-| `checkpoints/<run>/epoch_<NNN>.pt` | Weights and model arguments after `NNN` finished epochs (the log's `epoch NNN-1` line), one file per epoch |
-| `checkpoints/<run>/last.pt` | Full training state of the last finished epoch, with optimizer and scheduler (used for resuming) |
-| `checkpoints/<run>/final.pt` | Final weights and model arguments, written when training finishes |
+| `final.pt` | Final weights and model arguments, written when training finishes |
+| `last.pt` | Full training state of the last finished epoch, with optimizer and scheduler (used for resuming) |
+| `slurm-<jobid>.out` | Log: one line per epoch with time, img/s, loss, MSE and codebook perplexity. A resumed run has one log per job |
 
-Each epoch snapshot is about 5.3 MB and `last.pt` about 16 MB, so a 90-epoch run takes about 0.5 GB.
+Slurm starts each log as `checkpoints/slurm-<jobid>.out`, and `train.py` moves it into the run's folder as soon as it starts. The log's first line still names the run, `p4_k8_rgb2rgb_e60_seed1`.
 
-Runs started before the per-run folders keep their files at `checkpoints/<run>_last.pt` and `checkpoints/<run>.pt`; resuming one of them still works.
-
-Follow a running job with `tail -f checkpoints/slurm-<jobid>.out`, and list your jobs with `squeue --me`.
+Follow a running job with `tail -f checkpoints/<colour>/e<epochs>/k<K>/seed<seed>/slurm-<jobid>.out`, and list your jobs with `squeue --me`.
 
 ### Loading a trained model
 
@@ -99,16 +99,45 @@ Follow a running job with `tail -f checkpoints/slurm-<jobid>.out`, and list your
 import torch
 from src.vit_vqvae import ViTVQVAE
 
-checkpoint = torch.load("checkpoints/p4_k8_rgb2rgb_e60_seed1/final.pt", map_location="cpu")  # or epoch_030.pt, …
+checkpoint = torch.load("checkpoints/rgb2rgb/e60/k8/seed1/final.pt", map_location="cpu")
 model = ViTVQVAE(**checkpoint["model_args"])
 model.load_state_dict(checkpoint["state_dict"])
 ```
 
 ## Time limit and resuming
 
-An epoch takes about 8.5 min on an A100, so 60 epochs (about 8.5 h) fit in the 12 h job limit, and 120 epochs (about 17 h) do not. When a job is stopped, **submit exactly the same command again**: it loads `checkpoints/<run>/last.pt` and continues from the last finished epoch.
+An epoch takes about 8.5 min on an A100, so 60 epochs (about 8.5 h) fit in the 12 h job limit, and 120 epochs (about 17 h) do not. When a job is stopped, **submit exactly the same command again**: it loads the run's `last.pt` and continues from the last finished epoch.
 
-This means that whenever a run's `last.pt` file exists, the run continues from it instead of starting over. Delete (or rename) the run's folder `checkpoints/<run>/` before:
+This means that whenever a run's `last.pt` file exists, the run continues from it instead of starting over. Delete (or rename) the run's folder `checkpoints/<colour>/e<epochs>/k<K>/seed<seed>/` before:
 
 - re-running a configuration from scratch, or
-- running after a change to the training settings in `train.py` (learning rate, model size). The epoch count is in the run name, so changing `--epochs` starts a new run by itself. The saved scheduler and optimizer would otherwise carry the old settings into the new run.
+- running after a change to the training settings in `train.py` (learning rate, model size). The epoch count is part of the folder, so changing `--epochs` starts a new run by itself. The saved scheduler and optimizer would otherwise carry the old settings into the new run.
+
+## Decoding all runs
+
+`decode.py` decodes every run that has a `final.pt`, and writes into the same tree under `results/`, overwriting:
+
+| File | Contents |
+|------|----------|
+| `results/<colour>/e<epochs>/k<K>/seed<seed>/swatches.png` | The 56×56 grid filled with code i and decoded, one panel per code, with its use count |
+| `results/<colour>/e<epochs>/k<K>/seed<seed>/reconstructions.png` | Each test image beside its reconstruction, with the MSE |
+
+```bash
+mkdir -p results                 # once: Slurm writes the log there
+sbatch scripts/decode.sbatch     # test images from figure_images/test_images (select_images.py --count N)
+```
+
+It takes `--images <folder>` for other images. It needs `matplotlib` in the venv (`"$HOME/venvs/vit-vqvae/bin/pip" install matplotlib`). Copy the results to your laptop with `rsync -av <cluster>:<repo>/results/ results/`.
+
+It decodes in batches of at most 16, so it also runs correctly on a Mac (`python scripts/decode.py --device mps`). On the Mac GPU, batches of 27 or more come out wrong without an error.
+
+## Moving old checkpoints (once)
+
+Runs trained before the per-run folders sit flat in `checkpoints/` (`p4_k32_rgb2rgb_e60_seed3.pt`, `..._last.pt`, `slurm-<jobid>.out`; names without `_e<N>` are 30-epoch runs). Move them, with no training job running (`squeue --me`):
+
+```bash
+python scripts/move_checkpoints.py           # shows what would move
+python scripts/move_checkpoints.py --apply   # moves it
+```
+
+It never overwrites a file, and leaves anything it doesn't recognise in place.
