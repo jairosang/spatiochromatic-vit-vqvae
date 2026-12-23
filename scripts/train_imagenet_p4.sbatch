@@ -11,7 +11,7 @@
 # Submit from the repository root; arguments go to scripts/train.py, e.g.
 #   sbatch scripts/train_imagenet_p4.sbatch --k 32 --seed 1 --colour rgb2rgb
 # If the job hits its time limit, submit the same command again: it resumes from the
-# last finished epoch (checkpoints/<colour>/e<epochs>/k<K>/seed<seed>/last.pt).
+# last finished epoch (checkpoints/<colour>/e<epochs>x<epoch size>k/k<K>/seed<seed>/last.pt).
 #
 # Python: a personal environment made once with  hpc-venv "$HOME/venvs/vit-vqvae"
 # (it inherits the cluster's shared PyTorch). As the cluster guide says for batch jobs,

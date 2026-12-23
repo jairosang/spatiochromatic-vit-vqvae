@@ -8,7 +8,7 @@
 #SBATCH --mem=16G
 #SBATCH --time=01:00:00
 #SBATCH --output=results/slurm-%j.out
-# Decode every finished run into results/<colour>/e<epochs>/k<K>/seed<seed>/ (swatches.png,
+# Decode every finished run into results/<colour>/e<epochs>x<epoch size>k/k<K>/seed<seed>/ (swatches.png,
 # reconstructions.png). Submit from the repository root; arguments go to scripts/decode.py:
 #   mkdir -p results    # once: Slurm opens the log before the script runs
 #   sbatch scripts/decode.sbatch                         # images from figure_images/test_images

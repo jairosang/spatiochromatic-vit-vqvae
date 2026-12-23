@@ -1,7 +1,7 @@
 """Train the ViT-VQ-VAE on ImageNet, printing the wall time of every epoch.
 
 Run from the repository root:
-    python scripts/train.py --data-root ~/data/imagenet --k 32 --seed 1 --colour rgb2rgb --epochs 60
+    python scripts/train.py --data-root ~/data/imagenet --k 32 --seed 1 --colour rgb2rgb --epochs 90
 
 Only the settings that vary between runs (K, seed, colour pair, training length) are
 arguments. Everything else matches the CNN baseline (DecomposeNet, stride 2).
@@ -23,9 +23,10 @@ from src.dataloader import ImageData
 from src.runs import run_dir
 from src.vit_vqvae import ViTVQVAE
 
-# Training budget: 60 epochs (default; --epochs changes it) of 50,000 random images, batch 32, lr 2e-4.
-EPOCHS = 60
-EPOCH_SAMPLES = 50_000
+# Training budget: the CNN baseline's, 90 epochs of 100,000 random images (Akbarinia et al. 2020,
+# Section 3; the DecomposeNet code defaults of 30 x 50,000 are not what the paper ran). Batch 32, lr 2e-4.
+EPOCHS = 90
+EPOCH_SAMPLES = 100_000
 BATCH_SIZE = 32
 LR = 2e-4
 # One data-loading worker per CPU that Slurm gave the job (--cpus-per-task).
@@ -39,7 +40,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--k", type=int, default=32, help="codebook size: 6, 8, 11, 16 or 32")
     parser.add_argument("--seed", type=int, default=1, help="random seed (3 per configuration)")
     parser.add_argument("--colour", default="rgb2rgb", help="rgb2rgb, rgb2ycbcr, ycbcr2rgb or ycbcr2ycbcr")
-    parser.add_argument("--epochs", type=int, default=EPOCHS, help=f"epochs of {EPOCH_SAMPLES:,} images (baseline: 30)")
+    parser.add_argument("--epochs", type=int, default=EPOCHS, help=f"epochs of {EPOCH_SAMPLES:,} images (baseline: 90)")
     return parser.parse_args()
 
 
@@ -94,7 +95,7 @@ def main() -> None:
     )
     model = ViTVQVAE(**model_args).to(device)
 
-    # Data: ImageNet train only, a fresh random 50k images each epoch.
+    # Data: ImageNet train only, a fresh random EPOCH_SAMPLES images each epoch.
     data = ImageData(
         "imagenet", root=args.data_root, colour=args.colour, batch_size=BATCH_SIZE,
         num_workers=NUM_WORKERS, max_epoch_samples=EPOCH_SAMPLES, with_val=False,
@@ -118,9 +119,9 @@ def main() -> None:
         flush=True,
     )
 
-    # Every file of the run goes in checkpoints/<colour>/e<epochs>/k<K>/seed<seed>/.
+    # Every file of the run goes in checkpoints/<colour>/e<epochs>x<epoch size>k/k<K>/seed<seed>/.
     checkpoint_dir = REPO_ROOT / "checkpoints"
-    run_folder = run_dir(checkpoint_dir, args.colour, args.epochs, args.k, args.seed)
+    run_folder = run_dir(checkpoint_dir, args.colour, args.epochs, EPOCH_SAMPLES, args.k, args.seed)
     run_folder.mkdir(parents=True, exist_ok=True)
 
     # Slurm writes the log to checkpoints/slurm-<jobid>.out (the sbatch file can't know the run's
@@ -161,14 +162,15 @@ def main() -> None:
         save_atomically({
             "model_args": model_args, "state_dict": model.state_dict(),
             "optimizer": optimizer.state_dict(), "scheduler": scheduler.state_dict(),
-            "epoch": epoch, "rng_cpu": torch.get_rng_state(), "rng_cuda": torch.cuda.get_rng_state(),
+            "epoch": epoch, "epoch_samples": EPOCH_SAMPLES, "rng_cpu": torch.get_rng_state(), "rng_cuda": torch.cuda.get_rng_state(),
         }, resume_path)
 
     # Save the weights with the model arguments, so a notebook can rebuild the model:
     #   checkpoint = torch.load(path); model = ViTVQVAE(**checkpoint["model_args"])
     #   model.load_state_dict(checkpoint["state_dict"])
     checkpoint_path = run_folder / "final.pt"
-    save_atomically({"model_args": model_args, "state_dict": model.state_dict()}, checkpoint_path)
+    save_atomically({"model_args": model_args, "state_dict": model.state_dict(),
+                     "epochs": args.epochs, "epoch_samples": EPOCH_SAMPLES}, checkpoint_path)
     print(f"saved {checkpoint_path}")
 
 

@@ -1,4 +1,4 @@
-"""One-off: move the old flat checkpoints into checkpoints/<colour>/e<epochs>/k<K>/seed<seed>/.
+"""One-off: move the old flat checkpoints into checkpoints/<colour>/e<epochs>x50k/k<K>/seed<seed>/.
 
 Run once on the cluster, from the repository root, when `squeue --me` shows no training job:
     python scripts/move_checkpoints.py           # shows what would move
@@ -8,8 +8,8 @@ Run once on the cluster, from the repository root, when `squeue --me` shows no t
     <run>_last.pt     -> <folder>/last.pt
     slurm-<id>.out    -> <folder>/slurm-<id>.out   (the run is the log's first word)
 
-Names without an epoch count (p4_k8_rgb2rgb_seed1) are the 30-epoch runs. Never overwrites
-a file; anything it doesn't recognise stays where it is.
+Names without an epoch count (p4_k8_rgb2rgb_seed1) are the 30-epoch runs; every flat-named run
+used 50k-image epochs. Never overwrites a file; anything it doesn't recognise stays where it is.
 """
 import argparse
 import os
@@ -17,7 +17,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from src.runs import parse_flat_name, run_dir
+from src.runs import parse_flat_name
 
 
 def destination(root: Path, path: Path) -> Path | None:
@@ -32,7 +32,7 @@ def destination(root: Path, path: Path) -> Path | None:
     else:
         return None
     run = parse_flat_name(name)
-    return None if run is None else run_dir(root, run.colour, run.epochs, run.k, run.seed) / target
+    return None if run is None else root / run.subpath / target
 
 
 def main() -> None:
